@@ -1,0 +1,46 @@
+﻿---
+title: Background tasks
+description: Run long work in the background, the Tasks and Attention tray, and completion pings.
+arena: clinical
+keywords: [background, tasks, tray, detach, notification, merge, disarm, dismiss]
+---
+
+Long reasoning and subagents can run **in the background** while you keep working. Completions are **durable notifications** (they survive navigation) — not only a live stream.
+
+## Start background work
+
+- Use **Run in background** from the composer when available, or
+- Confirm a **deep reasoning** soft-prompt to detach a long turn.
+
+Work appears in the **background-tasks tray** (bottom-right chip).
+
+## Tasks | Attention
+
+When the unified tray is on:
+
+| Section | What it shows |
+|---------|----------------|
+| **Tasks** | Your background reasoning and subagents (nested fan-out when several run together) |
+| **Attention** | Monitors, staged extraction, and thresholded proactive alerts — as notification rows, **not** fake tasks |
+
+Empty state is **"Nothing here"** only when **both** sections are empty.
+
+## Actions
+
+| Object | Action |
+|--------|--------|
+| Running task | **Cancel** |
+| Monitor alert (`watch`) | **Disarm** (stops the watch) |
+| Other attention | **Dismiss** (mark read) |
+
+Merging a finished task into chat is **manual** — nothing auto-applies to the chart or thread.
+
+## Notifications
+
+Terminal completions and attention events land in the bell / corner cards with PHI-safe titles and deep links into the patient workspace. Quiet hours may suppress ambient cards while keeping unread items.
+
+## Related
+
+- [How Vora reasons](/clinicians/vora/reasoning)
+- [Clinical watches](/clinicians/vora/watches)
+- [Staged changes](/clinicians/staged-changes)

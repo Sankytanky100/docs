@@ -1,0 +1,27 @@
+---
+title: Examples and SDKs
+---
+
+## Generative UI tiers (manifest snippets)
+
+Vendors copy these patterns into a tool manifest. Full Mode C starters ship from the vendor portal; these illustrate Tier 1–3:
+
+| Pattern | Tier | Description |
+|---------|------|-------------|
+| Static `ui_schema` | T1 | Fixed form defined in manifest |
+| `ui_schema_template` | T2 | Placeholders filled at runtime |
+| `ui_schema_generator: tap` | T3 | TAP `build_form` composes the form |
+
+Reference YAML files live in the monorepo at `docs/examples/vendor-forms/` (`tier1_static.yaml`, `tier2_template.yaml`, `tier3_tap.yaml`).
+
+## Reference tool repos
+
+| Tool | Use |
+|------|-----|
+| `tool-laer-coin-flip` | Minimal TSE-signed HTTP tool |
+| `tool-medical-formulas` | Formulas + TAP production patterns |
+| `docs/templates/TOOL_REPO_TEMPLATE.md` | Scaffold checklist for new `tool-*` repos |
+
+## SDK
+
+Public **Python vendor SDK** and OpenAPI reference: [API reference](/vendors/api-reference) (SYS-10). Doc versioning will track package semver (SYS-8.5).

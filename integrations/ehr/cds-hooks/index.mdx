@@ -1,0 +1,33 @@
+---
+title: CDS Hooks
+description: In-EHR clinical decision support cards pointing to Vora tools (SYS-1).
+---
+
+## Status
+
+**Planned** — implementation tracked under platform sprint **SYS-1**.
+
+## Intended capabilities
+
+- **Discovery** — `GET /cds-services` advertises available hooks per org.
+- **Prefetch** — FHIR resources requested in the hook definition to avoid N+1 calls.
+- **Feedback** — clinicians accept, dismiss, or override suggestions; signals feed quality metrics.
+
+## Example hook (illustrative)
+
+```json
+{
+  "hook": "patient-view",
+  "title": "Laer risk scores",
+  "description": "Run CHADS2 when AF documented",
+  "prefetch": {
+    "patient": "Patient/{{context.patientId}}"
+  }
+}
+```
+
+## Security
+
+CDS endpoints will require the same org-scoped auth as the Laer API — no anonymous clinical hooks in production.
+
+See [SMART on FHIR](/integrations/ehr/smart-on-fhir) for full-app launch patterns.

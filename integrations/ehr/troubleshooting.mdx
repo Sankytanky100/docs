@@ -1,0 +1,18 @@
+﻿---
+title: EHR and tool sync troubleshooting
+description: Re-authorize connections, retry sync, and when to escalate.
+arena: technical
+keywords: [ehr, sync, integration, reconnect, oauth, tool, failed]
+---
+
+## Quick checks
+
+1. Open the integration / EHR status for the patient or org connection.
+2. If authorization expired, **re-authorize** the connection.
+3. Retry the sync. Many failures clear after re-auth + retry.
+
+## Still failing?
+
+Use **Help** and share the **trace id** shown in the app. The wizard can offer a gated **retry EHR sync** action when you have a patient open and permission.
+
+If many users see the same connector fail, check the [status page](https://status.laer.health) — known incidents deflect duplicate tickets.

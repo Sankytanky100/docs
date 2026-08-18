@@ -1,0 +1,66 @@
+---
+title: TSE protocol
+description: Tool Signed Envelope — cryptographic provenance for every marketplace tool response.
+---
+
+## Overview
+
+**TSE (Tool Signed Envelope)** is Laer's application-layer attestation protocol. Every Tier-2 marketplace tool signs requests and responses with **Ed25519** keys bound to a **manifest hash** and **tool version**.
+
+Transport identity (Cloud Run OIDC) proves *which service called*. TSE proves *what that service said* — with replay protection and version-bound provenance for audit and Causal Lens.
+
+## The seven headers
+
+Each signed message includes:
+
+| Header | Purpose |
+|--------|---------|
+| `TSE-Version` | Protocol version (`1`) |
+| `TSE-Tool` | Tool id (matches manifest `id`) |
+| `TSE-Tool-Version` | Deployed semver / git tag |
+| `TSE-Manifest-Hash` | `sha256:` of canonical manifest YAML |
+| `TSE-Timestamp` | RFC3339 UTC (±60s skew window) |
+| `TSE-Nonce` | Single-use replay guard |
+| `TSE-Signature` | `ed25519:` over canonical payload + header binding |
+
+Missing or invalid headers → gateway returns an error; unsigned tool output never reaches the clinician agent.
+
+## Manifest `tse:` block
+
+```yaml
+tse:
+  protocol_version: 1
+  public_key_pem: |
+    -----BEGIN PUBLIC KEY-----
+    ...
+    -----END PUBLIC KEY-----
+  key_fingerprint: sha256:<hex>
+  key_created_at: 2026-01-01T00:00:00Z
+  key_rotates_at: 2026-04-01T00:00:00Z
+```
+
+Public keys are registered in the org manifest catalog. Private keys live in **Secret Manager** (or Cloud KMS in production) scoped to the tool's runtime service account.
+
+## Production posture
+
+Tier-2 tools **fail closed**:
+
+- Gateway verifies inbound tool responses before returning to Vora.
+- Tools verify gateway-signed inbound requests when `TSE_MANIFEST_HASH` is set at startup.
+- Revocation and version blocks deny execution when Firestore says the key or version is revoked.
+
+## Vendor checklist
+
+1. Generate an Ed25519 keypair; register public key in manifest.
+2. Implement signing middleware (use `laer-platform` helpers in tool repos).
+3. Pin container image digests in manifests.
+4. Rotate keys on the schedule declared in manifest (`key_rotates_at`).
+5. Respond to platform safety suspension / kill-switch within SLA.
+
+<Card title="Full protocol reference" icon="book" href="vendors/protocols/tse/reference">
+  Generated from the public TSE specification — headers, canonicalization, rotation, and error codes.
+</Card>
+
+<Note>
+  Gateway-only verification paths and failure-posture operator tables remain internal. Use the reference page and your Laer partner contact for production signing.
+</Note>

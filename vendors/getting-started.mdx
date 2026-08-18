@@ -1,0 +1,32 @@
+---
+title: Vendor getting started
+---
+
+**Acceptance target (SYS-8):** you can read this guide and submit a manifest end-to-end without a Slack ping to Laer ops.
+
+## 1. Request vendor access
+
+Contact vendors@laer.health or your Laer partner contact for a vendor org and portal login.
+
+## 2. Read the protocols
+
+<CardGroup cols={2}>
+  <Card title="TSE protocol" icon="shield-check" href="/vendors/protocols/tse">
+    Runtime signing, isolation, and execution for every tool response.
+  </Card>
+  <Card title="TAP protocol" icon="sparkles" href="/vendors/protocols/tap">
+    Dynamic forms and domain reasoning inside the tool boundary.
+  </Card>
+</CardGroup>
+
+## 3. Author a manifest
+
+See [Manifest overview](/vendors/manifest-overview). Full OpenAPI reference lands with SYS-10.
+
+## 4. Submit for review
+
+Upload via the vendor portal. Track status in the approval queue; respond to reviewer feedback in-thread.
+
+## 5. Ship updates
+
+Version bumps require manifest hash changes and may trigger re-approval depending on risk class.

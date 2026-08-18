@@ -1,0 +1,29 @@
+---
+title: Subprocessors
+description: Third parties that process data on behalf of Laer Health platform services.
+---
+
+## Infrastructure
+
+| Subprocessor | Purpose | Region |
+|--------------|---------|--------|
+| **Google Cloud Platform** | Compute, storage, Firestore, logging, KMS | US (`us-central1` primary) |
+| **Google Vertex AI** | Model inference when enabled for a feature | US |
+
+## Payments and communications
+
+| Subprocessor | Purpose |
+|--------------|---------|
+| **Stripe** | Billing, subscriptions, vendor payouts |
+| **Twilio** | Optional voice/SMS for critical safety escalation |
+| **Chatwoot** | Support inbox (self-hosted on GCP) |
+
+## Observability
+
+| Subprocessor | Purpose |
+|--------------|---------|
+| **Sentry** | Error monitoring (no PHI in event payloads by policy) |
+
+## Updates
+
+Material subprocessor changes are announced on this page and in enterprise BAAs when applicable. Last reviewed: 2026-06-01.

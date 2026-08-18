@@ -1,0 +1,30 @@
+---
+title: Security
+description: Platform security controls relevant to procurement questionnaires.
+---
+
+## Access control
+
+- **Keycloak** — separate realms for clinicians, patients, vendors, and internal operators.
+- **Org RBAC** — roles gate admin, billing, and clinical features.
+- **IAP** — Google Identity-Aware Proxy on internal admin surfaces.
+
+## Network and edge
+
+- **Cloud Armor** — WAF on public API and edge load balancers.
+- **VPC Service Controls** — optional perimeter for production projects (enterprise).
+
+## Application security
+
+- **TSE** — signed tool responses; kill-switch and safety auto-suspend on adverse-event thresholds.
+- **Prompt-injection patterns** — platform monitoring and admin review queue.
+- **Upload scanning** — clinical file malware scanning (SYS-12).
+
+## Encryption
+
+- TLS 1.2+ in transit.
+- GCP default encryption at rest; TSE keys in Secret Manager / Cloud KMS.
+
+## Responsible disclosure
+
+Report vulnerabilities to **security@laer.health**. Do not test against production without written authorization.

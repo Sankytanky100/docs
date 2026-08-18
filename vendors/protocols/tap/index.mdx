@@ -1,0 +1,68 @@
+---
+title: TAP protocol
+description: Tool AI Presence — dynamic forms and domain reasoning inside the tool boundary.
+---
+
+## Overview
+
+**TAP (Tool AI Presence)** is how Vora asks a tool to **think before it executes**: compose a form, route a vague user request to an operation, explain a result, or suggest prefill values.
+
+TAP rides on **TSE** — same signed envelope, different JSON body semantics.
+
+## Two lanes
+
+| Lane | Endpoint pattern | Use |
+|------|------------------|-----|
+| **TAP** | `POST /v1/tools/{tool-id}/_tap/converse` | Reflective, cacheable, LLM-budgeted |
+| **Execute** | `POST /v1/tools/{tool-id}/{op-id}` | Deterministic, metered operations |
+
+Never mix them on one route — different caching, billing, and audit rules apply.
+
+## Five purposes
+
+| Purpose | When Vora calls it |
+|---------|-------------------|
+| `build_form` | Collect clinician inputs before an operation |
+| `route_request` | Map natural language → `operation_id` + template |
+| `interpret_inputs` | Normalize messy form values to typed inputs |
+| `explain` | Human-readable rationale for a result |
+| `suggest_prefill` | Pre-populate fields from chart context |
+
+Unknown `purpose` → `400 tap_invalid_purpose`.
+
+## Request envelope (conceptual)
+
+```json
+{
+  "purpose": "build_form",
+  "context": {
+    "operation_id": "calculate_formula",
+    "operation_inputs_hint": { "formula_id": "chads2" },
+    "renderer_registry_version": 1
+  }
+}
+```
+
+Responses return structured `ui_schema`, `operation_inputs_template`, optional `confidence`, and `rationale_excerpt` for clinician-facing copy.
+
+## When vendors need TAP
+
+| Tier | Pattern |
+|------|---------|
+| **Tier 1** | Static `ui_schema` in manifest |
+| **Tier 2** | `ui_schema_template` with placeholders |
+| **Tier 3** | `ui_schema_generator: { kind: tap, operation: build_form }` |
+
+See [Examples](/vendors/examples) for YAML starters.
+
+## Caching and budgets
+
+TAP responses are cached (default TTL ~24h) and subject to per-org LLM budgets. Operations are billed separately per marketplace rules.
+
+<Card title="Full protocol reference" icon="book" href="vendors/protocols/tap/reference">
+  Purposes, envelope shapes, failure codes, versioning, and CHADS2 walkthrough.
+</Card>
+
+<Note>
+  Cache internals and composer post-processor implementation remain platform-operated. Vendor OpenAPI for automation ships with SYS-10.
+</Note>

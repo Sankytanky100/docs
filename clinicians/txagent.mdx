@@ -1,0 +1,36 @@
+﻿---
+title: TxAgent
+description: What TxAgent is, limits, enablement, and how to get help.
+arena: clinical
+keywords: [txagent, agent, tool, cds, hub, enable, limits, trace]
+---
+
+## What it is
+
+**TxAgent** is a specialized clinical **tool agent** available when your org enables it (Hub / marketplace). It helps with supported tool workflows in the workspace.
+
+It is **clinical decision support** — not an approved standalone CDS product for unsupervised care. Always review outputs before acting.
+
+## Enable and run
+
+1. Confirm TxAgent (or its bundle) is **enabled** for your org in Hub.
+2. Open the patient or workspace context your org requires.
+3. Start a TxAgent run from the tool / chat surface your build exposes.
+4. Review the result; do not paste chart PHI into Help if something fails.
+
+Demo environments may use a slim / lighter mode; production GPU serving is an ops concern — clinicians only need a working enablement and a trace id on failure.
+
+## Limits
+
+- Not a replacement for your clinical judgment ([intended use](/clinicians/intended-use)).
+- Not every specialty workflow is covered — if a capability is missing, use Help or Advisor.
+- Model and infra setup are internal; do not ask support for Hugging Face or GPU credentials.
+
+## When to escalate
+
+1. Open **Help**.
+2. Describe the failure in product terms ("TxAgent run failed").
+3. Include the **trace id** from the error or tool card.
+4. Do **not** paste patient identifiers or chart text.
+
+Safety or adverse events → [Report a safety event](/clinicians/adverse-events), not a generic how-to ticket.

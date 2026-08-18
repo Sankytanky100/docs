@@ -1,0 +1,39 @@
+---
+title: SDK and API versions
+description: How public docs versioning relates to the Laer platform API and laer-platform SDK.
+---
+
+## Platform docs (current)
+
+This site documents the **live Laer Health platform**. Navigation is not split by historical releases — content reflects what is deployed on `main` and published through Mintlify.
+
+| Artifact | Version | Notes |
+|----------|---------|--------|
+| HTTP API | `v1` | Vendor and clinician REST paths under `/api/v1/` |
+| `laer-platform` (tool repos) | `0.2.0` | TSE/TAP helpers in `_packaging/laer-platform` — pin in your tool `pyproject.toml` |
+| Mintlify docs | Platform (current) | Matches production at `https://laerhealth.com/docs` |
+
+Programmatic version pins (for in-app links) are exposed at:
+
+```
+GET https://medical-formulas-api-cxa6iy7yla-uc.a.run.app/api/v1/public/docs
+```
+
+(Or your tenant's `PUBLIC_API_BASE_URL` + `/api/v1/public/docs`.)
+
+## Vendor programmatic SDKs (SYS-10)
+
+| Package | Install |
+|---------|---------|
+| Python `laer-vendor` | `pip install laer-vendor` |
+| TypeScript `@laer-health/vendor-sdk` | `npm install @laer-health/vendor-sdk` |
+
+REST reference: [Vendor API](/vendors/api-reference) · OpenAPI: `https://api.laerhealth.com/api/v1/vendor-api/openapi.json`
+
+Monorepo sources: `sdk/laer-vendor-py`, `sdk/laer-vendor-ts` (see `docs/playbooks/VENDOR_SDK.md`).
+
+For protocol tooling, follow [TSE](/vendors/protocols/tse) and [TAP](/vendors/protocols/tap) references.
+
+<Note>
+  Breaking protocol changes bump `TSE-Version` / TAP envelope version independently of marketing site releases.
+</Note>

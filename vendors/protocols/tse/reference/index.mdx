@@ -1,0 +1,309 @@
+---
+title: TSE protocol reference
+description: Full vendor-facing TSE specification (headers, canonicalization, rotation, error codes).
+---
+
+<Warning>
+This page is generated from the internal protocol spec. Edit `docs/protocols/*.md` and run `python scripts/docs_portal/build_public_protocol_pages.py`.
+</Warning>
+
+## 1. What TSE is, in one paragraph
+
+Every tool in the Laer-Health org has an **Ed25519 signing keypair**. The private key lives in Google Secret Manager scoped to that tool's Cloud Run service. The public key's fingerprint is registered in the tool's manifest YAML in `laer-tool-manifests`. Every request the gateway sends to a tool, and every response the tool sends back, carries seven HTTP headers (one of them a signature) over a canonicalized payload binding the message to the **tool identity**, the **manifest version**, and a **fresh nonce + timestamp**. The gateway refuses to forward any unsigned, mis-signed, or stale response to the master agent. This gives Vora cryptographic provenance for every external tool output — verifiable today, auditable forever.
+
+---
+
+---
+
+## 2. Why we built this on top of OIDC, not as a replacement
+
+Cloud Run service-to-service OIDC tokens give us **transport identity** ("the caller is service X"). They do **not** give us:
+
+1. **Body integrity** — OIDC covers the request envelope; a proxy in between can rewrite the body without invalidating the token.
+2. **Per-message non-repudiation** — OIDC tokens are short-lived but reusable; the same token signs N requests, so a leaked token can replay.
+3. **Version-bound provenance** — OIDC says nothing about which version of the tool's code produced the response, which is exactly what Vortex's Causal Lens needs to record.
+
+TSE layers these three properties on top of OIDC. Both checks happen on every request:
+
+```
+Inbound to tool        : OIDC verifies caller is gateway        + TSE verifies gateway intent
+Outbound from tool     : OIDC verifies caller is the tool       + TSE verifies tool body+version
+```
+
+**OIDC is the transport layer. TSE is the application-layer attestation.** Both run. Neither is sufficient alone.
+
+### 2.1 Failure posture (production defaults)
+
+Every security-sensitive branch must declare whether it **fails closed** (deny on uncertainty) or **degrades** with metrics. Silent bypasses are not allowed for Tier-2 production.
+
+| ID | Mechanism | Posture | Default | Override env | On failure | Code |
+|----|-----------|---------|---------|--------------|------------|------|
+| `gateway_oidc` | Gateway OIDC verify (vora-api → gateway) | **fail_closed** | on (`LAER_GATEWAY_VERIFY_VORA_CALLER` unset → verify) | LAER_GATEWAY_VERIFY_VORA_CALLER=false (local dev only) | 401 missing_bearer_token / invalid audience | `laer_tool_gateway/auth.py verify_caller_is_vora_api` |
+| `gateway_tse_verify` | Gateway TSE verify (tool HTTP response) | **fail_closed** | on for Tier-2 HTTP manifests (`tse:` block) | LAER_GATEWAY_TSE_VERIFY=false (non-prod only) | 502 to agent; ToolResult tse_signature_failed | `tools/shells/http_shell.py _verify_upstream_tse_http` |
+| `gateway_outbound_sign` | Gateway outbound TSE sign (→ tool) | **fail_closed** | Tier-2: raise TseUpstreamError; Tier-1: WARN skip | none for Tier-2 | request not sent unsigned for Tier-2 | `tools/tse_support.py tse_http_outbound_headers` |
+| `tool_inbound_tse` | Tool inbound gateway TSE verify | **fail_closed** | required when TSE_MANIFEST_HASH set at startup | none (missing TSE_GATEWAY_PUBLIC_KEY_PEM → startup fail) | 401 tse_missing_header / signature errors | `laer/tool_tse_middleware.py _verify_inbound + install_tse_middleware` |
+| `tool_outbound_sign` | Tool outbound response TSE sign | **fail_closed** | Tier-2 signs all JSON responses (incl. error bodies) | none | 401/500 tse_tool_version_revoked or tse_sign_failed | `laer/tool_tse_middleware.py _sign_outbound` |
+| `nonce_redis` | Nonce replay cache (Redis) | **degraded** | Redis SET NX; on Redis error → in-memory NonceCache | unset LAER_TSE_NONCE_REDIS_URL → in-memory only | per-process replay window (weaker during outage) | `tools/tse_nonce_cache.py _RedisNonceCache.check_and_store` |
+| `jcs_canonicalize` | Payload canonicalization (RFC 8785 JCS) | **fail_closed** | hard dependency on rfc8785 (no json.dumps fallback) | none | ImportError at sign/verify time | `laer_platform/jcs.py canonicalize` |
+| `response_format_sse` | response_format sse_json + tse manifest | **fail_closed** | rejected at gateway before upstream call | none | TseUpstreamError tse_sse_unsupported | `tools/shells/http_shell.py sse_json + tse_required` |
+| `response_format_xml_text` | response_format xml/text + tse manifest | **fail_closed** | TSE verify on raw bytes before format parse | none | 502 on verify failure | `tools/shells/http_shell.py _verify_upstream_tse_http (pre status)` |
+| `tap_paths` | TAP routes (/tap/, /v1/tools/) tool middleware | **fail_closed** | same middleware as tool execute paths | none | same as tool_inbound_tse | `laer/tool_tse_middleware.py _path_requires_tse` |
+| `kms_signing` | Outbound signing key (Cloud KMS) | **degraded** | KMS when LAER_TSE_KMS_KEY_NAME set; PEM fallback if optional | LAER_TSE_KMS_MODE=optional\|required\|off | required mode → no PEM fallback | `tools/tse_kms_signer.py + tools/tse_support.py resolve_outbound_tse_signing` |
+
+#### 2.1.1 Policy rules (normative)
+
+1. **Tier-2 HTTP tools** (`medical_formulas`, `labwise`, `prm` with `tse:` blocks): all rows marked **fail_closed** apply without exception in production.
+2. **OIDC off** is permitted only on developer laptops (`LAER_GATEWAY_VERIFY_VORA_CALLER=false`); production deploy env must keep verify **on** (see `deploy/gateway/cloudrun-env.yaml`).
+4. **Nonce cache**: Redis outage **degrades** to per-process in-memory replay protection — weaker during multi-instance outages; monitor `tse_nonce_redis_unavailable_total`.
+5. **JCS**: `rfc8785` package is mandatory; there is no `json.dumps` fallback path.
+6. **SSE + TSE**: `response_format: sse_json` is **rejected** for TSE manifests until frame-level signing exists.
+
+---
+
+---
+
+## 3. The seven headers
+
+Every TSE-signed message carries exactly these headers. Missing any → `400 tse_missing_header`. Extra TSE-prefixed headers → `400 tse_unknown_header`.
+
+```
+TSE-Version: 1
+TSE-Tool: <tool-id>                       # e.g., "tool-medical-formulas"
+TSE-Tool-Version: <semver>                # e.g., "v1.2.3" — matches the tool's git tag
+TSE-Manifest-Hash: sha256:<hex>           # hash of the canonicalized manifest YAML
+TSE-Timestamp: <RFC3339-with-ms>          # 2026-05-25T17:42:13.123Z
+TSE-Nonce: <128-bit random, base64url>    # unique per message
+TSE-Signature: ed25519:<base64-signature> # signature over the canonicalized payload (§4)
+```
+
+### 3.1 Header rules
+
+- `TSE-Version`: literal `"1"`. Versioning lets us evolve the canonicalization rules without breaking deployed tools. v2 adds new headers; v1 verifiers ignore unknown TSE-Version values and reject the message with `426 tse_version_unsupported`.
+- `TSE-Tool`: must match the manifest `id` registered at the corresponding `TSE-Manifest-Hash`. Mismatch → `401 tse_tool_mismatch`.
+- `TSE-Tool-Version`: the git tag of the tool repo at the time of deploy. Stored in the container as `TOOL_VERSION` env var by CI.
+- `TSE-Manifest-Hash`: SHA-256 of the canonicalized YAML manifest (see §4.2). The gateway looks up the public key registered against this hash; tool repos cache their own manifest hash at startup. A manifest change forces a new hash.
+- `TSE-Timestamp`: RFC3339 with millisecond precision, always UTC (`Z` suffix). The verifier rejects timestamps more than **60 seconds** from server time (`400 tse_timestamp_drift`). Clock sync via Cloud Run NTP — already done.
+- `TSE-Nonce`: 16 random bytes, base64url-encoded (no padding). Used for replay protection: the verifier keeps a rolling 60-second cache of seen nonces per `TSE-Tool` and rejects duplicates (`400 tse_nonce_replay`).
+- `TSE-Signature`: literal prefix `ed25519:` then the base64-encoded raw signature of the canonical-payload bytes (§4). Ed25519 signatures are exactly 64 bytes → 88 base64 chars.
+
+### 3.2 What is signed
+
+Two things, joined by a literal newline:
+
+1. The **canonicalized payload** (§4).
+2. The **header-binding string**: `TSE-Version|TSE-Tool|TSE-Tool-Version|TSE-Manifest-Hash|TSE-Timestamp|TSE-Nonce` — exactly these six values, pipe-separated, in this order, no spaces.
+
+This binds the signature to both the body and the headers. An attacker can't replay the same payload with different headers; can't rewrite headers while keeping the payload.
+
+### 3.3 What goes in the manifest
+
+Every tool's manifest YAML in `laer-tool-manifests` must include a `tse:` block:
+
+```yaml
+tse:
+  protocol_version: 1
+  public_key_pem: |
+    -----BEGIN PUBLIC KEY-----
+    MCowBQYDK2VwAyEA<...base64...>
+    -----END PUBLIC KEY-----
+  key_fingerprint: sha256:<hex>            # SHA-256 of the DER-encoded public key
+  key_created_at: 2026-05-25T00:00:00Z
+  key_rotates_at: 2026-08-25T00:00:00Z     # mandatory quarterly rotation
+  previous_key_fingerprint: sha256:<hex>   # nullable — populated during 72h rotation overlap
+  previous_key_pem: |                      # nullable — same
+    ...
+```
+
+Manifest validation CI in `laer-tool-manifests` rejects:
+- Missing `tse:` block.
+- `key_rotates_at` > 95 days from `key_created_at`.
+- `key_rotates_at` in the past.
+- Public key not Ed25519.
+- `key_fingerprint` not matching the actual `public_key_pem`.
+
+---
+
+---
+
+## 4. Canonicalization rules
+
+Hashing JSON is dangerous without rigid canonicalization — two semantically identical payloads can produce different bytes (key order, whitespace, number formatting). TSE uses **JCS (RFC 8785)** for payload canonicalization.
+
+### 4.1 Payload canonicalization (RFC 8785 JCS)
+
+The "payload" is the raw HTTP request body bytes. Both sides parse it as JSON, then re-serialize using JCS:
+
+- Object keys sorted lexicographically by Unicode code point.
+- No insignificant whitespace.
+- Numbers formatted per ECMAScript `Number.prototype.toString()` (no trailing zeros, no leading zeros, no scientific notation for integers in the int53 range).
+- Strings escaped per JSON RFC 8259 with only mandatory escapes.
+- UTF-8 encoding.
+
+**Implementation note**: every official Laer SDK ships a `tse.canonicalize(payload)` helper that wraps a tested JCS implementation. Tool authors **must not** roll their own — there are 4 known footguns (NaN handling, integer/float ambiguity, surrogate pair handling, key sorting on non-ASCII).
+
+### 4.2 Manifest canonicalization
+
+The `TSE-Manifest-Hash` is computed over the **canonicalized YAML** of the tool's `manifest.yaml`, **excluding** the `tse:` block itself (a manifest can't sign its own signing key).
+
+```python
+def manifest_hash(manifest_yaml: str) -> str:
+    parsed = yaml.safe_load(manifest_yaml)
+    parsed.pop("tse", None)
+    # Re-serialize using JCS (treat YAML as JSON-shaped data)
+    canonical = jcs.canonicalize(parsed)
+    return "sha256:" + hashlib.sha256(canonical).hexdigest()
+```
+
+CI computes this hash in `laer-tool-manifests` on every PR and stores it as a checked-in artifact next to the manifest (`manifest.hash.txt`). Tools read this file at startup to know what hash to claim.
+
+---
+
+## 6. Replay protection (nonce cache)
+
+The gateway maintains a per-tool LRU cache of seen nonces:
+
+- **Size**: 1024 nonces per tool.
+- **TTL**: 60 seconds (matches the timestamp skew window).
+- **Eviction**: oldest first when full.
+- **Backing**: Redis in production (`tse:nonces:<tool>:<nonce>` → empty value, EXPIRE 60). In-memory dict in dev/test.
+
+Why these numbers: 60 s × 1024 nonces = 17 req/s sustained ceiling on legitimate traffic, which is more than any single tool will see. If a tool legitimately exceeds this (sensor adapters, anomaly bursts), the rate limit is the wrong tripwire — bump nonces to 4096 in the manifest's `tse:` block:
+
+```yaml
+tse:
+  nonce_cache_size: 4096    # opt-in; default 1024
+```
+
+**Defense-in-depth note**: TSE replay protection is independent of the rate-limit subsystem. A tool that's rate-limit-exempt still has nonce protection.
+
+---
+
+---
+
+## 7. Key rotation
+
+Quarterly. Mandatory. CI enforces.
+
+### 7.1 The rotation procedure (Cursor steps)
+
+In the tool repo (`tool-medical-formulas` example):
+
+1. **Tool generates a new keypair** (CI workflow `tse-rotate-key.yaml` running monthly checks if rotation is within 30 days; opens an issue if so):
+
+   ```bash
+   openssl genpkey -algorithm ED25519 -out private.pem
+   openssl pkey -in private.pem -pubout -out public.pem
+   ```
+
+2. **Write the private key to Secret Manager** in the tool's project:
+
+   ```bash
+   gcloud secrets create tool-medical-formulas-tse-key-v2 --data-file=private.pem
+   ```
+
+   The Cloud Run service is configured to read both `tool-medical-formulas-tse-key-v1` (current) and `-v2` (new). The runtime uses the **current** for signing.
+
+3. **PR the manifest update** to `laer-tool-manifests`:
+
+   ```yaml
+   tse:
+     public_key_pem: |
+       -----BEGIN PUBLIC KEY-----  # NEW v2 key
+       ...
+     key_fingerprint: sha256:<new-hex>
+     key_created_at: 2026-08-25T00:00:00Z
+     key_rotates_at: 2026-11-25T00:00:00Z
+     previous_key_pem: |
+       -----BEGIN PUBLIC KEY-----  # OLD v1 key
+       ...
+     previous_key_fingerprint: sha256:<old-hex>
+   ```
+
+   CI validates rotation cadence and that `previous_key_pem` is the current production key.
+
+4. **72-hour overlap window**. After merge to `main`, the gateway accepts signatures from **either** key. The tool starts signing with the new key after the manifest PR merges (next deploy).
+
+5. **After 72 hours**, a follow-up PR removes `previous_key_pem` and `previous_key_fingerprint`. The old key is no longer accepted. The Secret Manager secret `tool-medical-formulas-tse-key-v1` is destroyed.
+
+### 7.2 Why 72 hours
+
+It's longer than any in-flight request lifetime (we have 30 s timeouts) and short enough that a leaked old key is dangerous for at most 3 days. We balance operational simplicity against window-of-vulnerability.
+
+### 7.3 Emergency rotation
+
+If a private key is suspected compromised:
+
+2. **Then** follow the normal rotation procedure within 24 hours.
+
+Revocation alone is enough to blackhole the tool. Rotation is the recovery path after the bleed is stopped.
+
+---
+
+---
+
+## 8. Tool-side signing implementation
+
+Every tool repo's signing helper is identical (the template provides it). The function `tse.sign_message` lives in the `laer-platform` Python package (and `@laer-health/platform` npm package):
+
+```python
+# In laer_platform.tse
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import time, secrets, base64
+from datetime import datetime, timezone
+
+def sign_message(
+    *,
+    canonical_payload: bytes,
+    tool: str,
+    tool_version: str,
+    manifest_hash: str,
+    signing_key: Ed25519PrivateKey,
+) -> dict[str, str]:
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{time.time_ns() // 1_000_000 % 1000:03d}Z"
+    nonce = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode("ascii").rstrip("=")
+    binding = "|".join(["1", tool, tool_version, manifest_hash, timestamp, nonce]).encode("utf-8")
+    signed_bytes = canonical_payload + b"\n" + binding
+    signature = signing_key.sign(signed_bytes)
+    return {
+        "TSE-Version": "1",
+        "TSE-Tool": tool,
+        "TSE-Tool-Version": tool_version,
+        "TSE-Manifest-Hash": manifest_hash,
+        "TSE-Timestamp": timestamp,
+        "TSE-Nonce": nonce,
+        "TSE-Signature": "ed25519:" + base64.b64encode(signature).decode("ascii"),
+    }
+```
+
+---
+
+---
+
+## 10. Failure modes and their error codes
+
+| Code | HTTP | When | Action |
+|---|---|---|---|
+| `tse_missing_header` | 400 | A required TSE header is absent | Tool implementer bug — fail loud in tool CI tests |
+| `tse_version_unsupported` | 426 | `TSE-Version` is not in the gateway's supported set | Upgrade gateway or tool |
+| `tse_tool_mismatch` | 401 | `TSE-Tool` doesn't match the manifest at `TSE-Manifest-Hash` | Likely a routing bug; check service URL → manifest map |
+| `tse_manifest_hash_unknown` | 401 | `TSE-Manifest-Hash` doesn't resolve to any registered manifest | Manifest not synced to Firestore, or tool deployed with stale hash |
+| `tse_timestamp_drift` | 400 | Timestamp > 60s from gateway clock | Clock skew (NTP issue) or replay attempt |
+| `tse_nonce_replay` | 400 | Nonce seen within the last 60s | Replay attempt or accidental retry without nonce regeneration |
+| `tse_signature_failed` | 401 | Signature does not verify with registered (or previous) key | Body tampered with, or wrong key in tool's Secret Manager |
+| `tse_signature_failed` (response side) | 502 (gateway → agent) | Tool's response signature didn't verify | Gateway returns `502 Bad Gateway` to master agent; tool output discarded |
+
+Each error increments a metric `tse_failure_total{tool, reason}` and emits a structured **`tse_audit_event`** (R6) for compliance export. WARN logs include redacted signature prefixes.
+
+---
+
+---
+
+## 12. What TSE is NOT
+
+These are out of scope; documenting to prevent scope creep:
+
+- **End-to-end encryption** of the tool payload. TSE provides integrity + provenance, not confidentiality. Confidentiality comes from TLS + Cloud Run's internal-only routing. If a payload field is sensitive (e.g., a patient name), it must already be redacted before TSE signs the body.
+- **User identity**. TSE binds the message to the *tool*, not the user. The `user_context` field in the request body carries Keycloak `sub` and is authenticated upstream by `vora-api` before the request ever reaches the gateway.
+- **Audit log non-repudiation**. TSE signatures are stored alongside the audit row, but the audit row's own integrity is the responsibility of `clinical_audit_immutable` (append-only, hash-chained). TSE complements the audit; it doesn't replace it.
+
+---

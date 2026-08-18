@@ -1,0 +1,14 @@
+{
+  "name": "@laer/docs-portal",
+  "private": true,
+  "description": "Mintlify public docs at laerhealth.com/docs (SYS-8)",
+  "scripts": {
+    "dev": "mintlify dev",
+    "build:protocols": "python ../scripts/docs_portal/build_public_protocol_pages.py",
+    "broken-links": "mintlify broken-links",
+    "openapi-check": "mintlify openapi-check"
+  },
+  "devDependencies": {
+    "mintlify": "^4.2.15"
+  }
+}

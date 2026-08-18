@@ -1,179 +1,237 @@
 {
-  "$schema": "https://mintlify.com/docs.json",
-  "theme": "sequoia",
-  "name": "Knowledge base",
-  "description": "Onboarding, employee handbook, HR guides, IT help, company policies, and department runbooks.",
-  "colors": {
-    "primary": "#166E3F",
-    "light": "#26BD6C",
-    "dark": "#166E3F"
-  },
-  "favicon": "/favicon.ico",
-  "icons": {
-    "library": "lucide"
-  },
-  "metadata": {
-    "timestamp": true
-  },
-  "contextual": {
-    "options": ["copy", "view", "assistant", "mcp", "add-mcp"]
-  },
-  "navigation": {
-    "tabs": [
-      {
-        "tab": "Onboarding",
-        "groups": [
-          {
-            "group": "Welcome",
-            "pages": ["index"]
-          },
-          {
-            "group": "Your first days",
-            "pages": [
-              "onboarding/first-day",
-              "onboarding/first-week",
-              "onboarding/meet-the-team"
-            ]
-          },
-          {
-            "group": "Tools & access",
-            "pages": [
-              "onboarding/tools/laptop-setup",
-              "onboarding/tools/account-access",
-              "onboarding/tools/vpn-setup"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "HR & People",
-        "groups": [
-          {
-            "group": "Overview",
-            "pages": ["hr-people/index"]
-          },
-          {
-            "group": "Benefits & time off",
-            "pages": [
-              "hr-people/benefits",
-              "hr-people/time-off"
-            ]
-          },
-          {
-            "group": "Growth & pay",
-            "pages": [
-              "hr-people/performance-reviews",
-              "hr-people/compensation/index",
-              "hr-people/compensation/salary-bands",
-              "hr-people/compensation/equity-overview"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "IT & Security",
-        "groups": [
-          {
-            "group": "Overview",
-            "pages": ["it-security/index"]
-          },
-          {
-            "group": "Access & devices",
-            "pages": [
-              "it-security/access-requests",
-              "it-security/device-policy"
-            ]
-          },
-          {
-            "group": "Security training",
-            "pages": [
-              "it-security/security-training/index",
-              "it-security/security-training/phishing",
-              "it-security/security-training/data-handling"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Policies",
-        "groups": [
-          {
-            "group": "Overview",
-            "pages": ["policies/index"]
-          },
-          {
-            "group": "Conduct & spend",
-            "pages": [
-              "policies/code-of-conduct",
-              "policies/expense-reimbursement",
-              "policies/travel-policy"
-            ]
-          },
-          {
-            "group": "Remote work",
-            "pages": [
-              "policies/remote-work/index",
-              "policies/remote-work/home-office-setup",
-              "policies/remote-work/time-zones"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Engineering",
-        "groups": [
-          {
-            "group": "Overview",
-            "pages": ["engineering/index"]
-          },
-          {
-            "group": "Setup & deployment",
-            "pages": [
-              "engineering/dev-setup",
-              "engineering/deployment"
-            ]
-          },
-          {
-            "group": "Incident response",
-            "pages": [
-              "engineering/incident-response/index",
-              "engineering/incident-response/on-call",
-              "engineering/incident-response/postmortem"
-            ]
-          },
-          {
-            "group": "Architecture",
-            "pages": [
-              "engineering/architecture/index",
-              "engineering/architecture/services-overview",
-              "engineering/architecture/data-models"
-            ]
-          }
-        ]
-      }
-    ]
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Submit IT ticket",
-        "href": "/it-security/access-requests"
-      }
+    "$schema": "https://mintlify.com/docs.json",
+    "name": "Laer Health Docs",
+    "theme": "mint",
+    "logo": {
+        "light": "/logo/light.svg",
+        "dark": "/logo/dark.svg"
+    },
+    "favicon": "/favicon.svg",
+    "colors": {
+        "primary": "#0f766e",
+        "light": "#f8fcff",
+        "dark": "#134e4a"
+    },
+    "topbarLinks": [
+        {
+            "name": "Vora app",
+            "url": "https://vora.laerhealth.com"
+        },
+        {
+            "name": "Status",
+            "url": "https://status.laer.health"
+        }
     ],
-    "primary": {
-      "type": "button",
-      "label": "Employee portal",
-      "href": "https://dashboard.mintlify.com"
+    "topbarCtaButton": {
+        "name": "Vendor portal",
+        "url": "https://vora.laerhealth.com/vendor"
+    },
+    "anchors": [
+        {
+            "name": "GitHub",
+            "icon": "github",
+            "url": "https://github.com/Laer-Health/main-laer-health-monorepo"
+        }
+    ],
+    "search": {
+        "prompt": "Search Laer Health documentation…"
+    },
+    "navigation": {
+        "versions": [
+            {
+                "version": "Platform (current)",
+                "default": true,
+                "tabs": [
+                    {
+                        "tab": "Documentation",
+                        "groups": [
+                            {
+                                "group": "Overview",
+                                "pages": [
+                                    "index",
+                                    "getting-started"
+                                ]
+                            },
+                            {
+                                "group": "Account",
+                                "pages": [
+                                    "account/index",
+                                    "account/request-access",
+                                    "account/login",
+                                    "account/organization"
+                                ]
+                            },
+                            {
+                                "group": "Patients",
+                                "pages": [
+                                    "patients/index",
+                                    "patients/home",
+                                    "patients/messages",
+                                    "patients/record",
+                                    "patients/tools",
+                                    "patients/care-graph",
+                                    "patients/settings",
+                                    "patients/billing",
+                                    "patients/link-workspace",
+                                    "patients/tour",
+                                    "patients/privacy",
+                                    "patients/consent-flows",
+                                    "patients/portal-invite"
+                                ]
+                            },
+                            {
+                                "group": "Clinicians",
+                                "pages": [
+                                    "clinicians/index",
+                                    "clinicians/getting-started",
+                                    "clinicians/workflows",
+                                    "clinicians/patients/invite",
+                                    "clinicians/staged-changes",
+                                    "clinicians/vora/overview",
+                                    "clinicians/vora/context",
+                                    "clinicians/vora/reasoning",
+                                    "clinicians/vora/background-tasks",
+                                    "clinicians/vora/watches",
+                                    "clinicians/billing",
+                                    "clinicians/hub",
+                                    "clinicians/report-a-bug",
+                                    "clinicians/adverse-events",
+                                    "clinicians/intended-use",
+                                    "clinicians/formulas-quick-answer",
+                                    "clinicians/studio",
+                                    "clinicians/messaging",
+                                    "clinicians/txagent",
+                                    "clinicians/vendor-vs-clinician"
+                                ]
+                            },
+                            {
+                                "group": "Vendors",
+                                "pages": [
+                                    "vendors/index",
+                                    "vendors/getting-started",
+                                    "vendors/manifest-overview",
+                                    {
+                                        "group": "Protocols",
+                                        "pages": [
+                                            "vendors/protocols/tse",
+                                            "vendors/protocols/tse/reference",
+                                            "vendors/protocols/tap",
+                                            "vendors/protocols/tap/reference"
+                                        ]
+                                    },
+                                    "vendors/sdk-versions",
+                                    "vendors/api-reference",
+                                    "vendors/examples"
+                                ]
+                            },
+                            {
+                                "group": "Integrations",
+                                "pages": [
+                                    "integrations/index",
+                                    "integrations/ehr/smart-on-fhir",
+                                    "integrations/ehr/cds-hooks",
+                                    "integrations/ehr/troubleshooting"
+                                ]
+                            },
+                            {
+                                "group": "Compliance",
+                                "pages": [
+                                    "compliance/index",
+                                    "compliance/hipaa",
+                                    "compliance/soc2"
+                                ]
+                            },
+                            {
+                                "group": "Trust center",
+                                "pages": [
+                                    "trust-center/index",
+                                    "trust-center/security",
+                                    "trust-center/subprocessors"
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "version": "SDK (preview)",
+                "tabs": [
+                    {
+                        "tab": "SDK",
+                        "groups": [
+                            {
+                                "group": "Versions",
+                                "pages": [
+                                    "vendors/sdk-versions"
+                                ]
+                            },
+                            {
+                                "group": "Reference",
+                                "pages": [
+                                    "vendors/api-reference",
+                                    "vendors/examples"
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "head": [
+        {
+            "tag": "script",
+            "attrs": {
+                "type": "application/ld+json"
+            },
+            "content": "{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":\"Laer Health Documentation\",\"url\":\"https://laerhealth.com/docs\",\"description\":\"Vendor onboarding, TSE/TAP protocols, clinician workflows, and compliance for Laer Health.\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Laer Health\",\"url\":\"https://laerhealth.com\"}}"
+        }
+    ],
+    "redirects": [
+        {
+            "source": "/vendors/tse",
+            "destination": "/vendors/protocols/tse"
+        },
+        {
+            "source": "/vendors/tap",
+            "destination": "/vendors/protocols/tap"
+        },
+        {
+            "source": "/integrations/smart-on-fhir",
+            "destination": "/integrations/ehr/smart-on-fhir"
+        },
+        {
+            "source": "/integrations/cds-hooks",
+            "destination": "/integrations/ehr/cds-hooks"
+        }
+    ],
+    "footerSocials": {
+        "github": "https://github.com/Laer-Health/main-laer-health-monorepo"
+    },
+    "description": "Documentation for getting access, the Vora patient portal, clinician workspace, marketplace vendors, EHR integrations, and compliance.",
+    "seo": {
+        "indexing": "all",
+        "metatags": {
+            "canonical": "https://laerhealth.com/docs",
+            "description": "Laer Health documentation — vendor onboarding, TSE/TAP protocols, clinician workflows, HIPAA posture, and trust center.",
+            "og:site_name": "Laer Health Documentation",
+            "og:type": "website",
+            "og:url": "https://laerhealth.com/docs",
+            "og:title": "Laer Health Documentation",
+            "og:description": "Vendor onboarding, clinical AI protocols, integrations, and compliance for the Laer Health platform.",
+            "og:image": "https://laerhealth.com/brand/docs-og-social.png",
+            "og:image:width": "1200",
+            "og:image:height": "630",
+            "og:image:alt": "Laer Health Documentation — vendors, clinicians, and integrations",
+            "twitter:card": "summary_large_image",
+            "twitter:image": "https://laerhealth.com/brand/docs-og-social.png",
+            "twitter:title": "Laer Health Documentation",
+            "twitter:description": "Vendor onboarding, TSE/TAP protocols, and trust center for Laer Health."
+        }
+    },
+    "github": {
+        "repository": "Laer-Health/docs-portal",
+        "branch": "main",
+        "contentDirectory": ""
     }
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/yourcompany",
-      "linkedin": "https://linkedin.com/company/yourcompany"
-    }
-  }
 }

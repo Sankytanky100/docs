@@ -1,0 +1,504 @@
+---
+title: TAP protocol reference
+description: Tool AI Presence — purposes, envelope, versioning, and end-to-end examples.
+---
+
+<Warning>
+This page is generated from the internal protocol spec. Edit `docs/protocols/*.md` and run `python scripts/docs_portal/build_public_protocol_pages.py`.
+</Warning>
+
+## 1. What TAP is, in one paragraph
+
+TAP is the protocol the **master agent** (via the gateway) uses to talk to a **mini-agent that lives inside a specific tool's Cloud Run service**. The mini-agent — the tool's "AI presence" — has the tool's domain knowledge loaded in context (formula corpus, drug database, wound classification tree, whatever). The master agent calls `POST /v1/tools/<tool-id>/_tap/converse` with one of five **purposes** (build_form, route_request, interpret_inputs, explain, suggest_prefill), gets back a structured response, and acts on it. TAP is **separate** from operation execution: `/_tap/converse` is for "think first"; `/v1/tools/<tool-id>/<op-id>` is for "execute." Both are TSE-signed; semantically distinct. TAP is the protocol that lets domain reasoning stay inside the tool that owns the domain, while the platform learns only one protocol and one schema format.
+
+---
+
+---
+
+## 2. Why TAP exists (and why it isn't just "another endpoint")
+
+### 2.1 The problem TAP solves
+
+A tool with hundreds of internal sub-types (medical_formulas with 400+ formulas, drug-interaction by class, differential-diagnosis decision tree) cannot ship a static `ui_schema` per sub-type in its manifest. The form **must** be composed at call time, by a system that knows the tool's domain. Three places that system could live:
+
+| Where | Verdict |
+|---|---|
+| **Master agent (today's medical_formulas pattern)** | ❌ Couples agent to every tool's internals; platform learns every domain; doesn't scale to vendor tools |
+| **Central form-generator service at the platform** | ❌ Domain knowledge fragments across services; cost concentrates centrally; vendors can't innovate |
+| **Inside the tool itself (TAP)** | ✅ Tool owns its domain; vendor-extensible; cost stays with the tool; updates are tool-local |
+
+TAP is the third option as a formal protocol.
+
+### 2.2 Why TAP is separate from operation execution
+
+Two reasons:
+
+1. **Semantically distinct.** Operations are deterministic, fast, executed many times per session. TAP calls are reflective — "let me think about how to set up this call." Mixing them on one endpoint makes caching impossible and audit messy.
+2. **Different cost profiles.** Operations may be metered per call for billing. TAP calls are cached aggressively (24h default TTL) and budget-capped because they're LLM-driven. Different mechanisms; different surfaces.
+
+The split keeps both concerns clean. `/v1/tools/<id>/<op-id>` is the metered, billable, deterministic execution lane. `/_tap/converse` is the reflective, cacheable, budgeted reasoning lane.
+
+### 2.3 Why TAP rides on TSE, not its own auth layer
+
+TSE already gives us: cryptographic identity binding to the tool version + manifest hash, replay protection via nonce + timestamp, tamper-proof body integrity. Re-implementing any of this would be wasteful and risky. TAP **is** a TSE-signed message with a specific request/response shape. The TSE protocol doesn't care about the body; TAP defines the body.
+
+---
+
+---
+
+## 3. The five purposes
+
+Every TAP request declares exactly one `purpose`. The purpose determines the expected request `context` shape and the expected response `result` shape. Unknown purposes → `tap_invalid_purpose` (400).
+
+### 3.1 `build_form`
+
+**When the master agent uses it**: "I'm about to invoke `tool-medical-formulas.calculate_formula` for CHADS2. What inputs do I need to collect from the clinician?"
+
+**Request context** (in addition to the common envelope §4.1):
+
+```json
+{
+  "operation_id": "calculate_formula",
+  "operation_inputs_hint": { "formula_id": "chads2" },
+  "renderer_registry_version": 1
+}
+```
+
+`renderer_registry_version` lets the tool's TAP know which version of the renderer registry the gateway will validate against. Lets future v2 renderers be opt-in.
+
+**Response result**:
+
+```json
+{
+  "ui_schema": { ... },
+  "operation_inputs_template": {
+    "formula_id": "chads2"
+  },
+  "suggested_followups": [
+    "Confirm atrial fibrillation status — not in chart but commonly co-occurring with CHADS2 indications"
+  ],
+  "confidence": 0.92,
+  "rationale_excerpt": "Selected CHADS2 over CHA2DS2-VASc because the patient has documented AF and HFrEF; clinician explicitly asked for the simpler score."
+}
+```
+
+`operation_inputs_template` is the pre-populated invocation body the gateway uses **after** the form is submitted (form values merge into this template, then the operation is called).
+
+`rationale_excerpt` is optional explanation surfaced to the clinician in the form's header ("Why this form? CHADS2 selected because…"). Never user-blocking.
+
+### 3.2 `route_request`
+
+**When**: "User said 'do CHADS' — which operation should I call, and with what inputs?"
+
+**Request context**:
+
+```json
+{
+  "user_query": "let's do CHADS on this patient",
+  "available_operations": ["calculate_formula", "identify_formula"]
+}
+```
+
+**Response result**:
+
+```json
+{
+  "operation_id": "calculate_formula",
+  "operation_inputs_template": { "formula_id": "chads2" },
+  "confidence": 0.78,
+  "alternatives": [
+    {
+      "operation_id": "calculate_formula",
+      "operation_inputs_template": { "formula_id": "cha2ds2_vasc" },
+      "confidence": 0.74,
+      "reason": "User may have meant CHA2DS2-VASc (more common in modern guidelines)."
+    }
+  ]
+}
+```
+
+When `confidence < 0.85`, the master agent shows the clinician a disambiguation prompt with the alternatives. Above that threshold, the master agent proceeds without confirmation.
+
+### 3.3 `interpret_inputs`
+
+**When**: "The user gave partial inputs in chat — 'patient is 78, F, has heart failure'. What do these map to in the operation's input schema?"
+
+**Request context**:
+
+```json
+{
+  "operation_id": "calculate_formula",
+  "operation_inputs_hint": { "formula_id": "chads2" },
+  "user_utterance": "patient is 78, F, has heart failure, no diabetes",
+  "current_input_state": { "age": null, "sex": null, "chf": null, ... }
+}
+```
+
+**Response result**:
+
+```json
+{
+  "extracted_inputs": {
+    "age": 78,
+    "sex": "F",
+    "chf": true,
+    "diabetes": false
+  },
+  "unresolved_inputs": ["hypertension", "stroke_history", "vascular_disease"],
+  "confidence_per_input": {
+    "age": 0.99,
+    "sex": 0.99,
+    "chf": 0.92,
+    "diabetes": 0.95
+  },
+  "next_questions_for_clinician": [
+    "Does this patient have hypertension?",
+    "Any prior stroke or TIA?"
+  ]
+}
+```
+
+This purpose enables a **mixed mode**: the user types some inputs in chat; the master agent calls TAP `interpret_inputs`; TAP returns what was understood plus what's still needed; the agent renders a partial form for the gaps, prefilled with what TAP extracted.
+
+### 3.4 `explain`
+
+**When**: clinician asks "what does this tool do?" or "how does this formula work?"
+
+**Request context**:
+
+```json
+{
+  "subject": "operation" | "sub_operation" | "tool_overview",
+  "operation_id": "calculate_formula",
+  "operation_inputs_hint": { "formula_id": "chads2" },
+  "user_locale": "en-US",
+  "verbosity": "short" | "standard" | "detailed"
+}
+```
+
+**Response result**:
+
+```json
+{
+  "title": "CHA₂DS₂ Stroke Risk Score",
+  "summary_md": "Validated score for estimating annual stroke risk in non-valvular atrial fibrillation. Range 0–6; >2 typically triggers anticoagulation consideration.",
+  "citations": [
+    { "label": "Gage et al. 2001 (JAMA)", "url": "https://..." }
+  ],
+  "next_action_hint": "Would you like to calculate it now?"
+}
+```
+
+The master agent surfaces the explanation in chat. `next_action_hint` is optional — if present, becomes a one-tap button.
+
+### 3.5 `suggest_prefill`
+
+**When**: gateway is about to call `resolve_prefill(ui_schema, patient_id)` but wants the tool's TAP to enrich the schema with smarter prefill mappings first ("for CHADS2, which CAG field_ids should I prefer for each form field?").
+
+**Request context**:
+
+```json
+{
+  "operation_id": "calculate_formula",
+  "operation_inputs_hint": { "formula_id": "chads2" },
+  "ui_schema_draft": { ... },
+  "available_atom_field_summary": {
+    "demographics": ["demographics.age", "demographics.sex"],
+    "conditions_active": ["condition.heart_failure", "condition.hypertension"],
+    "recent_labs": ["lab.creatinine", "lab.hemoglobin"]
+  }
+}
+```
+
+`available_atom_field_summary` is a redacted list of atom field_ids the patient has — **never** the values. This way the TAP suggests prefill mappings without ever seeing the actual atom values it didn't already have a data grant for.
+
+**Size cap (audit R10):** The gateway caps the **total** field-id count across all groups (default **50**, env `TAP_ATOM_FIELD_SUMMARY_MAX_FIELDS`). When truncated, request context includes `atom_field_summary_cap` metadata (`atom_field_summary_total`, `atom_field_summary_sent`, `atom_field_summary_capped`, `atom_field_summary_max`). For `suggest_prefill`, if callers omit `available_atom_field_summary` but pass `patient_atom_summary`, the gateway derives field ids (no values) then applies the same cap before upstream dispatch.
+
+**Response result**:
+
+```json
+{
+  "enriched_ui_schema": {
+    "sections": [
+      {
+        "fields": [
+          {
+            "field": "age",
+            "renderer": "number",
+            "prefill_from_atom": {
+              "field_id": "demographics.age",
+              "strategy": "most_recent",
+              "fallback": null
+            }
+          },
+          // ... etc
+        ]
+      }
+    ]
+  },
+  "mappings_added": 5,
+  "mappings_skipped": [
+    { "field": "vascular_disease", "reason": "no atom field matches" }
+  ]
+}
+```
+
+The gateway then calls `resolve_prefill` on the enriched schema. **Important**: the response goes through the composer post-processor (§7) like every other `ui_schema`-returning purpose — so the TAP can't sneak in unregistered renderers via this purpose either.
+
+---
+
+---
+
+## 4. The envelope — request and response shape
+
+### 4.1 Request envelope
+
+Every TAP request body has exactly this shape:
+
+```json
+{
+  "tap_version": 1,
+  "purpose": "build_form",
+  "context": {
+    "active_patient_id": "pat-abc",
+    "session_id": "sess-xyz",
+    "user_query": "...",
+    "patient_atom_summary": { ... },
+    "conversation_excerpt": "...",
+    "preferred_locale": "en-US",
+    "operation_id": "calculate_formula",
+    "operation_inputs_hint": { "formula_id": "chads2" }
+  },
+  "callback_capabilities": ["cag_slice", "atom_lookup"],
+  "budget": {
+    "max_tokens": 4000,
+    "max_latency_ms": 3000
+  }
+}
+```
+
+**Field rules**:
+
+- `tap_version`: literal `1`. Mismatch → `tap_version_unsupported` (426).
+- `purpose`: one of the five enums in §3. Anything else → `tap_invalid_purpose` (400).
+- `context`: shape varies by purpose. Purpose-specific required fields are listed in §3.
+- `context.active_patient_id`: when present, the gateway **must** have a valid `DataGrant` for (tool, patient, session) before forwarding the request (per `AGENTIC_ORCHESTRATION_PLAN` Phase C). No grant → `tap_data_grant_denied` (403).
+- `context.patient_atom_summary`: server-side assembled, redacted slice — **never** raw atom values. The gateway constructs it from atoms permitted by the data grant. Tools cannot opt into more than their grant allows.
+- `callback_capabilities`: declares which gateway callback endpoints (§6) the tool's TAP is permitted to call back during processing. Empty list = no callbacks.
+- `budget.max_tokens`: per-call cap. Tool may set lower internally but cannot exceed the gateway-supplied value (the gateway lowers it to the remaining org/tool daily budget).
+- `budget.max_latency_ms`: hard deadline. Gateway aborts and returns `tap_timeout` (504) if exceeded.
+
+### 4.2 Response envelope
+
+```json
+{
+  "tap_version": 1,
+  "purpose_served": "build_form",
+  "result": { ... },
+  "metadata": {
+    "model_used": "gemini-2.5-flash",
+    "tokens_consumed": 1240,
+    "cache_hit": false,
+    "tap_latency_ms": 1120,
+    "manifest_hash": "sha256:abc..."
+  },
+  "warnings": [
+    "Fell back to default prefill for 'vascular_disease' — no matching atom"
+  ]
+}
+```
+
+**Field rules**:
+
+- `purpose_served` must equal the request's `purpose`. Mismatch → response rejected with `tap_purpose_drift` (502 to master agent).
+- `result`: shape varies by purpose (§3).
+- `metadata.tokens_consumed`: counted against the org/tool daily budget. Mandatory; missing → `tap_metadata_required` (502).
+- `metadata.cache_hit`: when `true`, the gateway recorded a cache hit at dispatch; the tool didn't actually run the LLM. Useful for metrics but never affects billing.
+- `metadata.manifest_hash`: must match the manifest hash the tool is running against. Mismatch (tool deployed with stale manifest) → `tap_manifest_drift` (500).
+- `warnings`: optional array; surfaced in the master agent's reasoning trace but never blocks.
+
+### 4.3 Transport headers
+
+Every TAP request carries both:
+
+1. **OIDC** at the transport layer (Cloud Run service-to-service identity) — verifies who's calling.
+2. **TSE** at the application layer (per `TSE_PROTOCOL.md`) — verifies body integrity + tool/version binding.
+
+The TAP body is canonicalized with **JCS (RFC 8785)** before TSE signing (§4.1 of TSE_PROTOCOL.md). Same canonicalization rules apply. Don't roll your own — use `laer_platform.jcs.canonicalize`.
+
+---
+
+---
+
+## 9. Failure modes and their codes
+
+Returned by the gateway to the master agent. The master agent maps these to fallback behaviors.
+
+| Code | HTTP | When | Master agent fallback |
+|---|---|---|---|
+| `tap_missing_header` | 400 | Required TSE header absent on the request | Tool implementer bug — surface to logs, fall back to text |
+| `tap_version_unsupported` | 426 | `tap_version` not in gateway's supported set | Surface error to clinician; tool needs upgrade |
+| `tap_invalid_purpose` | 400 | `purpose` not in the five enum values | Tool implementer bug — fall back to text |
+| `tap_data_grant_denied` | 403 | TAP requested `active_patient_id` without a valid data grant | Master agent prompts clinician to grant data access; retries on grant |
+| `tap_timeout` | 504 | Tool didn't respond within `budget.max_latency_ms` | Fall back to text |
+| `tap_budget_exhausted` | 529 | Per-call, per-tool, or per-org budget exceeded | Fall back to text; surface usage to ops |
+| `tap_invalid_schema` | 502 | Composer post-processor rejected response (any §7.1 check failed) | Fall back to text; alert on `tap_composer_rejection_rate` spike |
+| `tap_purpose_drift` | 502 | `purpose_served` ≠ `purpose` requested | Fall back to text; tool implementer bug |
+| `tap_manifest_drift` | 500 | Response `metadata.manifest_hash` doesn't match tool's current manifest | Fall back to text; tool deployed with stale manifest |
+| `tap_signature_failed` | 401 | TSE verification failed on the response | Fall back to text; ops investigates |
+| `tap_unavailable` | 503 | Tool's Cloud Run is cold/down beyond Cloud Run's retry budget | Fall back to text; retry next session |
+| `callback_token_expired` | 403 | Tool's TAP made a callback after the budget deadline | Tool implementer bug — log and continue |
+| `callback_binding_failed` | 403 | Tool's TAP used a callback token for the wrong tool/patient | Tool implementer bug — ops investigates |
+
+**Every failure increments**:
+
+- `tap_failure_total{tool, purpose, reason}` — for ops dashboards.
+- Logs at WARN with the request id (redacted body — never log full LLM outputs even on failure).
+
+---
+
+---
+
+## 13. Versioning policy
+
+- **v1** (this document): the five purposes, the envelope shape, the composer post-processor, the cache semantics, the budget governance, the callback API.
+- **v1.x** patches: clarifications, additional purposes (additive), new callback capabilities (additive), new failure codes. **Backward compatible.** Existing tools don't need to upgrade.
+- **v2** (anticipated, not designed): may add streaming TAP responses (today's responses are unary). v2 verifiers will accept v1 responses for at least a 12-month deprecation window. Tools declare `tap.protocol_version` in their manifest to opt in.
+- **Breaking changes** require an ADR in `docs/protocols/` and a 90-day deprecation announcement to all tool vendors.
+
+---
+
+---
+
+## 14. What TAP is NOT
+
+To prevent scope creep — documenting what TAP explicitly does not cover:
+
+- **Not for operation execution.** Operations stay on `POST /v1/tools/<tool-id>/<op-id>`. TAP is only for reflection / form composition / disambiguation.
+- **Not a chatty conversational agent.** TAP is purpose-driven request/response. The tool's TAP cannot initiate; it can only respond. (The master agent can call TAP multiple times in sequence, but each call is independent.)
+- **Not authoritative.** TAP output is suggestion. The master agent (or the clinician via the form UX) is always free to override.
+- **Not unbounded.** Every TAP call is budget-capped. There is no "unlimited TAP mode."
+- **Not a recursion engine.** The tool's TAP cannot trigger further TAP calls (no chained reasoning across tools at the TAP layer; that's what the master agent is for).
+- **Not a session-state carrier.** TAP requests are independent. State that should persist across calls lives in the master agent's context or the patient's Vortex docs, not in the TAP.
+- **Not a billing event.** TAP calls are tracked for budget enforcement but do not generate billable line items by default. (Vendors who want TAP to be billable opt in via `manifest.tap.billable: true` — same metering pipeline as operations.)
+- **Not authentication.** TAP doesn't establish identity; TSE does. TAP rides on TSE.
+- **Not a workflow engine.** Multi-step wizards across forms belong in the orchestration layer (`PATIENT_VORTEX_PLAN`, `BRIDGE_COMPOSER_PLAN`), not as a TAP purpose.
+
+---
+
+---
+
+## 17. End-to-end example: master agent uses TAP for CHADS2
+
+To make the protocol concrete, here's the full sequence for "Clinician in Vora says 'do CHADS on this patient'":
+
+```
+1. Master agent recognizes the intent involves tool-medical-formulas.
+   Calls: collect_inputs_for_tool(
+     tool_id="tool-medical-formulas",
+     operation_id="calculate_formula",
+     user_query="do CHADS on this patient",
+     active_patient_id="pat-abc",
+     auto_dispatch_tap=true
+   )
+
+2. Gateway's collect_inputs_for_tool dispatcher:
+   a. Loads tool-medical-formulas manifest from Firestore.
+   b. Sees ui_schema_generator.kind=tap; needs TAP build_form.
+   c. First calls TAP route_request to confirm which formula:
+        TapRequest(
+          purpose="route_request",
+          context={
+            user_query="do CHADS on this patient",
+            available_operations=["calculate_formula", "identify_formula"]
+          },
+          budget={max_tokens: 2000, max_latency_ms: 2000}
+        )
+      Tool TAP responds: result={operation_id="calculate_formula",
+        operation_inputs_template={formula_id: "chads2"},
+        confidence=0.78,
+        alternatives=[chads2_vasc: 0.74]}
+      Confidence < 0.85 → master agent surfaces disambiguation prompt.
+      Clinician picks CHADS2.
+
+3. Gateway calls TAP build_form:
+     TapRequest(
+       purpose="build_form",
+       context={
+         operation_id="calculate_formula",
+         operation_inputs_hint={formula_id: "chads2"},
+         active_patient_id="pat-abc",
+         patient_atom_summary={
+           demographics: {age: 78, sex: "F"},
+           active_conditions: ["heart_failure", "hypertension"],
+           recent_labs: ["creatinine: 1.4 (2026-05-18)"]
+         }
+       },
+       budget={max_tokens: 4000, max_latency_ms: 3000}
+     )
+   Cache hit on key tap:tool-medical-formulas:build_form:sha256(formula_id=chads2):manifest_hash=abc.
+   Returns cached ui_schema instantly (latency < 50ms).
+
+4. Gateway runs composer post-processor on the returned ui_schema.
+   All 7 fields, all renderers in registry, all prefill_from_atom field_ids look valid.
+   Passes.
+
+5. Gateway calls resolve_prefill(ui_schema, patient_id="pat-abc"):
+   Fills in age=78 (from demographics.age atom), sex=F (from demographics.sex),
+   chf=true (from condition.heart_failure), hypertension=true (from condition.hypertension).
+   Three fields (diabetes, stroke_history, vascular_disease) remain blank with fallback=false.
+
+6. Gateway returns the resolved schema + prefill chips to the SPA.
+
+7. SPA renders the form in chat. Clinician sees:
+   ┌─────────────────────────────────────────────────┐
+   │ CHA₂DS₂ Stroke Risk Score                       │
+   │                                                  │
+   │  Age:      [78        ] ⓘ From your record      │
+   │  Sex:      ( M | F )    ⓘ From your record      │
+   │  CHF:      ●            ⓘ From your record      │
+   │  HTN:      ●            ⓘ From your record      │
+   │  DM:       ○                                     │
+   │  Stroke:   ○                                     │
+   │  Vascular: ○                                     │
+   │                                                  │
+   │              [Calculate] [Defer]                 │
+   └─────────────────────────────────────────────────┘
+
+8. Clinician toggles DM=true, leaves others; clicks Calculate.
+
+9. SPA submits to the gateway. Submission carries:
+   - inputs: {age: 78, sex: "F", chf: true, hypertension: true, diabetes: true, ...}
+   - prefilled_from_atom_ids: [atom_age, atom_sex, atom_chf, atom_htn]
+   - ui_schema_hash: sha256(rendered schema)
+   - manifest_hash: sha256(current manifest)
+
+10. Gateway verifies ui_schema_hash matches current manifest_hash; no drift.
+
+11. Gateway calls tool-medical-formulas.calculate_formula(formula_id: "chads2", ...inputs).
+    TSE-signed.
+
+12. Tool returns result: {score: 4, risk_pct: 6.7, recommendation: "consider anticoagulation"}.
+    TSE-signed.
+
+13. Gateway:
+    - Writes form_submission JourneyEvent with prefilled_from_atom_ids.
+    - Writes FORM_SUBMITTED provenance edge linking atoms → form → result.
+    - Returns result to master agent.
+
+14. Master agent surfaces in chat:
+    "CHADS2 = 4 (annual stroke risk ~6.7%). Strong indication for anticoagulation.
+    Sources: age (from chart, last lab), sex, CHF, HTN, DM. Tool: tool-medical-formulas v1.2.3.
+    [Add to Vortex] [Explain] [Run another score]"
+
+15. Causal Lens later shows: atoms → CHADS2 form submission → tool result → Vortex span,
+    all with TSE chain visible.
+```
+
+Total clinician interactions: **one toggle**. Total TAP calls: **2** (route_request + build_form, latter cached). Total LLM tokens consumed for this clinician: **~2000 tokens** (route_request was uncached). Total latency from intent to rendered form: **~1.2 seconds**.
+
+This is the user experience the protocol enables.
+
+---
+
+If you see a tool repo's TAP implementation that doesn't follow this spec, file an issue under `Laer-Health/.github`. Do not deploy a tool whose TAP fails the conformance tests in `tests/tap/` — those tests exist precisely to keep TAP behavior consistent across the org.

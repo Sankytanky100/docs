@@ -1,0 +1,29 @@
+---
+title: SMART on FHIR
+description: Launch Vora from the EHR with patient context (SYS-1).
+---
+
+## Status
+
+**Planned** — implementation tracked under platform sprint **SYS-1**.
+
+## Intended capabilities
+
+- **SMART App Launch** — EHR launches Vora with `patient`, `encounter`, and `user` context.
+- **Scoped FHIR access** — read-only clinical data required for the active workflow (org-configurable).
+- **Deep links** — return URLs from Vora back to chart review when supported by the EHR.
+
+## Sandbox (preview)
+
+Hospital pilots will receive:
+
+1. SMART client registration instructions (redirect URIs, JWKS if applicable).
+2. Scope matrix (Patient.read, Observation.read, etc.).
+3. Test patient fixtures for validation.
+
+## Related
+
+- [CDS Hooks](/integrations/ehr/cds-hooks) — in-chart suggestions without full app launch.
+- [Clinician workflows](/clinicians/workflows) — how clinicians use Vora today before EHR launch.
+
+Contact **integrations@laer.health** for early access.

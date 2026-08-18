@@ -1,0 +1,36 @@
+---
+title: Clinician workflows
+description: Chat, marketplace tools, and safety reporting in Vora.
+---
+
+## Workspace chat
+
+The clinician workspace is the primary surface for AI-assisted work:
+
+1. **Patient context** — select or create a patient when the workflow requires it.
+2. **Message** — natural language or structured prompts.
+3. **Tool results** — signed outputs from marketplace tools appear inline with provenance.
+4. **Threading** — regenerate, branch, and edit/resubmit follow the thread graph model.
+
+## Marketplace tools
+
+Tools are installed **per organization** after manifest approval. Each invocation:
+
+- Runs in an isolated Cloud Run service (vendor or Laer first-party).
+- Returns **TSE-attested** JSON when Tier-2 signing is enabled.
+- May open a **generative UI form** (TAP `build_form`) before execution.
+
+Disable a tool for your org via admin entitlements; platform safety suspension may block tools globally after SAE thresholds.
+
+## Safety reporting
+
+If a tool or model output is unsafe or incorrect:
+
+- Click **Report safety event** on the tool result bar in chat, or
+- Use **Settings → Report safety event** for retrospective reports.
+
+Include severity, category, and narrative. Serious adverse events (SAE) trigger mandatory clinical review and founder escalation when configured.
+
+## Messaging and bridge
+
+Patient messaging, bridge handoff from chat, and photo/document flows are documented in the in-app help. Public integration guides for EHR launch: [SMART on FHIR](/integrations/ehr/smart-on-fhir).

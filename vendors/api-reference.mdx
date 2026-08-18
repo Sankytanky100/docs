@@ -1,0 +1,114 @@
+---
+title: Vendor API reference
+description: REST API for programmatic manifest CI, metrics, payouts, and webhooks.
+---
+
+The **Vendor API** lets marketplace partners automate tool releases from CI without using the vendor portal UI.
+
+| Resource | URL |
+|----------|-----|
+| Base path | `https://api.laerhealth.com/api/v1/vendor-api` |
+| OpenAPI | [openapi.json](https://api.laerhealth.com/api/v1/vendor-api/openapi.json) |
+| Metadata pin | `GET /api/v1/public/docs` → `vendor_api.openapi_url` |
+
+Official SDKs: **`laer-vendor`** (Python) and **`@laer-health/vendor-sdk`** (TypeScript). See [SDK versions](/vendors/sdk-versions).
+
+## Authentication
+
+Send your programmatic key on every request:
+
+```http
+Authorization: Bearer lvk_…
+```
+
+Create keys in the [vendor portal](https://vora.laerhealth.com/vendor/settings#api-keys) with scoped permissions (`manifest:read`, `manifest:write`, `metrics:read`, `payouts:read`, `webhooks:write`).
+
+Per-key rate limits apply (separate from per-tool gateway limits). HTTP `429` includes `Retry-After` when limited.
+
+## Endpoints
+
+| Method | Path | Scope | Description |
+|--------|------|-------|-------------|
+| `GET` | `/tools` | `manifest:read` | List drafts and published tools for your org |
+| `GET` | `/tools/{bundle_id}` | `manifest:read` | Draft + production manifest detail |
+| `PATCH` | `/tools/{bundle_id}/manifest` | `manifest:write` | Submit or update manifest (admin review queue) |
+| `POST` | `/tools/{bundle_id}/version` | `manifest:write` | Release a version (`manifest` + optional `git_sha`) |
+| `GET` | `/tools/{bundle_id}/metrics` | `metrics:read` | Usage, quality, revenue share, SLA |
+| `GET` | `/payouts` | `payouts:read` | Payout intents + Connect ledger sample |
+| `GET` | `/webhooks` | `webhooks:write` | List active webhook subscriptions |
+| `GET` | `/webhooks` | `webhooks:write` or `manifest:read` | List subscriptions |
+| `POST` | `/webhooks` | `webhooks:write` | Subscribe to HTTPS callbacks |
+| `DELETE` | `/webhooks/{subscription_id}` | `webhooks:write` | Revoke subscription |
+| `POST` | `/webhooks/{subscription_id}/rotate-secret` | `webhooks:write` | Rotate signing secret |
+
+Optional header when your tenant requires HMAC on manifest bodies:
+
+```http
+X-Manifest-Signature: sha256=<hex>
+```
+
+## Example — release from CI (Python)
+
+```python
+import os
+from laer_vendor import Client
+
+client = Client(api_key=os.environ["LAER_VENDOR_API_KEY"])
+client.tools["my-tool"].release_version(manifest_path="manifest.yaml")
+```
+
+## Example — release from CI (TypeScript)
+
+```ts
+import { VendorClient } from '@laer-health/vendor-sdk'
+
+const client = new VendorClient({ apiKey: process.env.LAER_VENDOR_API_KEY! })
+await client.tool('my-tool').releaseVersion({ manifestPath: 'manifest.json' })
+```
+
+## Webhooks
+
+Subscribe with `POST /webhooks`:
+
+```json
+{
+  "url": "https://ci.example.com/hooks/laer",
+  "events": ["tool.approved", "manifest.submitted"]
+}
+```
+
+The response includes a one-time `signing_secret` (`whsec_…`). Verify deliveries:
+
+1. Read `X-Laer-Webhook-Timestamp` and raw JSON body.
+2. Compute `HMAC-SHA256` over `{timestamp}.{body}` using the secret (strip `whsec_` prefix).
+3. Compare to `X-Laer-Webhook-Signature` (`v1=<hex>`).
+
+Event types:
+
+| Event | When |
+|-------|------|
+| `manifest.submitted` | Vendor submits or updates a draft |
+| `manifest.reviewed` | Admin approves or rejects (see `outcome`) |
+| `tool.approved` | Manifest promoted to production |
+| `tool.rejected` | Manifest rejected |
+| `payout.transferred` | Connect payout paid to your bank |
+
+Envelope shape:
+
+```json
+{
+  "id": "evt_…",
+  "type": "tool.approved",
+  "created_at": "2026-06-01T12:00:00Z",
+  "org_id": "org-…",
+  "data": { "bundle_id": "my-tool", "outcome": "approved" }
+}
+```
+
+Subscriptions auto-disable after repeated delivery failures.
+
+## Related
+
+- [Getting started](/vendors/getting-started)
+- [Manifest overview](/vendors/manifest-overview)
+- [TSE protocol](/vendors/protocols/tse)
